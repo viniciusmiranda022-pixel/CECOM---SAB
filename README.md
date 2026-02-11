@@ -1,10 +1,17 @@
 ## CECOM - Sistema de Acidentes Biológicos
 
-This app was created using https://getmocha.com.
-Need help or want to join the community? Join our [Discord](https://discord.gg/shDEGBSe2d).
-
-To run the devserver:
-```
+Frontend (Vite):
+```bash
 npm install
 npm run dev
+```
+
+Backend Python (FastAPI):
+```bash
+cp backend/.env.example backend/.env
+python -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+export $(cat backend/.env | xargs)
+uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}
 ```
