@@ -1,6 +1,8 @@
 import { Outlet, Link, useLocation } from "react-router";
 import { LayoutDashboard, Users, FileText, Bell } from "lucide-react";
 import { useState, useEffect } from "react";
+import logoCecom from "@/react-app/assets/logo-cecom.svg";
+import logoUnicamp from "@/react-app/assets/logo-unicamp.svg";
 
 export default function Layout() {
   const location = useLocation();
@@ -37,12 +39,12 @@ export default function Layout() {
             <div className="flex items-center space-x-8">
               <div className="flex items-center space-x-4">
                 <img 
-                  src="https://mocha-cdn.com/019aa1bc-ea5e-7282-8c6e-817c3f7e7440/logo-cecom.png" 
+                  src={logoCecom} 
                   alt="CECOM Logo" 
                   className="h-10 w-auto opacity-95"
                 />
                 <img 
-                  src="https://mocha-cdn.com/019aa1bc-ea5e-7282-8c6e-817c3f7e7440/logo-unicamp.png" 
+                  src={logoUnicamp} 
                   alt="Unicamp Logo" 
                   className="h-10 w-auto opacity-95"
                 />
