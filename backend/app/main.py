@@ -10,6 +10,10 @@ from fastapi import FastAPI, Query
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.app.database import get_session
+from backend.app.services.notification_service import NotificationService
+from backend.app.services.reports_service import ReportsService
+
 load_dotenv()
 
 DB_PATH = os.getenv("SQLITE_DB_PATH", "db/local.db")
@@ -116,83 +120,32 @@ def get_ficha_by_id(ficha_id: int):
 
 @app.get("/api/dashboard")
 def get_dashboard():
-    conn = get_db()
+    db = get_session()
     try:
-        today = datetime.now().strftime("%Y-%m-%d")
-
-        atendimentos_dia = conn.execute(
-            """
-            SELECT COUNT(*) as count FROM fichas
-            WHERE DATE(data_hora_notificacao) = ?
-            AND is_acidente_externo_unicamp = 0
-            """,
-            (today,),
-        ).fetchone()
-
-        pendentes_coleta = conn.execute(
-            """
-            SELECT COUNT(*) as count FROM fichas
-            WHERE is_acidente_externo_unicamp = 0
-            AND status NOT IN ('Alta do Acompanhamento', 'Abandono')
-            AND (
-              caso_fonte_hiv = 'Reagente' OR
-              caso_fonte_hbsag = 'Reagente' OR
-              caso_fonte_hepc = 'Reagente' OR
-              caso_fonte_conhecida = 'não'
-            )
-            AND (
-              (data_exame_30 IS NULL AND julianday('now') - julianday(data_hora_notificacao) >= 31) OR
-              (data_exame_30 IS NOT NULL AND data_exame_90 IS NULL AND julianday('now') - julianday(data_exame_30) >= 61) OR
-              (data_exame_90 IS NOT NULL AND data_exame_180 IS NULL AND julianday('now') - julianday(data_exame_90) >= 91)
-            )
-            """
-        ).fetchone()
-
-        hiv_positivos = conn.execute(
-            """
-            SELECT COUNT(*) as count FROM fichas
-            WHERE hiv_0 = 'Reagente'
-            AND is_acidente_externo_unicamp = 0
-            """
-        ).fetchone()
-
-        hep_b_positivos = conn.execute(
-            """
-            SELECT COUNT(*) as count FROM fichas
-            WHERE hbsag_0 = 'Reagente'
-            AND is_acidente_externo_unicamp = 0
-            """
-        ).fetchone()
-
-        hep_c_positivos = conn.execute(
-            """
-            SELECT COUNT(*) as count FROM fichas
-            WHERE hepc_0 = 'Reagente'
-            AND is_acidente_externo_unicamp = 0
-            """
-        ).fetchone()
-
-        return {
-            "atendimentos_dia": atendimentos_dia["count"] if atendimentos_dia else 0,
-            "pendentes_coleta_backlog": pendentes_coleta["count"] if pendentes_coleta else 0,
-            "hiv_positivos_dia": hiv_positivos["count"] if hiv_positivos else 0,
-            "hep_b_positivos_dia": hep_b_positivos["count"] if hep_b_positivos else 0,
-            "hep_c_positivos_dia": hep_c_positivos["count"] if hep_c_positivos else 0,
-        }
+        return ReportsService.get_dashboard_metrics(db)
     finally:
-        conn.close()
+        db.close()
 
 
 @app.get("/api/notifications")
 def get_notifications():
-    conn = get_db()
+    db = get_session()
     try:
-        rows = conn.execute(
-            "SELECT * FROM notifications WHERE is_lida = 0 ORDER BY created_at DESC LIMIT 50"
-        ).fetchall()
-        return [dict(row) for row in rows]
+        return NotificationService.get_unread_notifications(db)
     finally:
-        conn.close()
+        db.close()
+
+
+@app.put("/api/notifications/{notification_id}/mark-read")
+def mark_notification_as_read(notification_id: int):
+    db = get_session()
+    try:
+        updated = NotificationService.mark_as_read(db, notification_id)
+        if not updated:
+            return JSONResponse(status_code=404, content={"error": "Notification not found"})
+        return {"success": True}
+    finally:
+        db.close()
 
 
 @app.get("/api/relatorios")
@@ -209,148 +162,35 @@ def get_relatorios(
     status: str | None = None,
     acidente_externo: str = "nao",
 ):
-    conn = get_db()
+    db = get_session()
     try:
-        query = """
-            SELECT
-              f.ficha_id,
-              p.nome_civil as patient_name,
-              f.data_hora_notificacao,
-              f.status,
-              f.hiv_0,
-              f.hbsag_0,
-              f.hepc_0,
-              f.is_acidente_externo_unicamp
-            FROM fichas f
-            JOIN patients p ON f.patient_id = p.id
-            WHERE DATE(f.data_hora_notificacao) BETWEEN ? AND ?
-        """
-
-        params: list[Any] = [data_inicio, data_fim]
-
-        if acidente_externo == "sim":
-            query += " AND f.is_acidente_externo_unicamp = 1"
-        elif acidente_externo == "nao":
-            query += " AND f.is_acidente_externo_unicamp = 0"
-
-        if status:
-            query += " AND f.status = ?"
-            params.append(status)
-
-        if hiv_positivo:
-            query += " AND f.hiv_0 = 'Reagente'"
-        if hep_b_positivo:
-            query += " AND f.hbsag_0 = 'Reagente'"
-        if hep_c_positivo:
-            query += " AND f.hepc_0 = 'Reagente'"
-        if hiv_tr_caso_fonte_positivo:
-            query += " AND f.caso_fonte_hiv_tr = 'Reagente'"
-        if hiv_caso_fonte_positivo:
-            query += " AND f.caso_fonte_hiv = 'Reagente'"
-        if hep_b_caso_fonte_positivo:
-            query += " AND f.caso_fonte_hbsag = 'Reagente'"
-        if hep_c_caso_fonte_positivo:
-            query += " AND f.caso_fonte_hepc = 'Reagente'"
-
-        query += " ORDER BY f.data_hora_notificacao DESC"
-
-        rows = conn.execute(query, params).fetchall()
-        return [dict(row) for row in rows]
+        return ReportsService.get_relatorios(
+            db,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+            hiv_positivo=hiv_positivo,
+            hep_b_positivo=hep_b_positivo,
+            hep_c_positivo=hep_c_positivo,
+            hiv_caso_fonte_positivo=hiv_caso_fonte_positivo,
+            hep_b_caso_fonte_positivo=hep_b_caso_fonte_positivo,
+            hep_c_caso_fonte_positivo=hep_c_caso_fonte_positivo,
+            hiv_tr_caso_fonte_positivo=hiv_tr_caso_fonte_positivo,
+            status=status,
+            acidente_externo=acidente_externo,
+        )
     finally:
-        conn.close()
+        db.close()
 
 
 @app.get("/api/pacientes-contato/{dias}")
 def get_pacientes_contato(dias: str):
-    conn = get_db()
+    db = get_session()
     try:
-        if dias == "30":
-            query = """
-                SELECT
-                  f.ficha_id,
-                  f.patient_id,
-                  p.nome_civil,
-                  p.nome_mae,
-                  p.data_nascimento,
-                  p.ddd,
-                  p.telefone_celular,
-                  f.data_hora_notificacao,
-                  '30' as dias_janela
-                FROM fichas f
-                JOIN patients p ON f.patient_id = p.id
-                WHERE f.status NOT IN ('Alta do Acompanhamento', 'Abandono')
-                AND f.is_acidente_externo_unicamp = 0
-                AND f.data_exame_30 IS NULL
-                AND (
-                  f.caso_fonte_hiv = 'Reagente' OR
-                  f.caso_fonte_hbsag = 'Reagente' OR
-                  f.caso_fonte_hepc = 'Reagente' OR
-                  f.caso_fonte_conhecida = 'não'
-                )
-                AND julianday('now') - julianday(f.data_hora_notificacao) >= 31
-                ORDER BY f.data_hora_notificacao ASC
-            """
-        elif dias == "90":
-            query = """
-                SELECT
-                  f.ficha_id,
-                  f.patient_id,
-                  p.nome_civil,
-                  p.nome_mae,
-                  p.data_nascimento,
-                  p.ddd,
-                  p.telefone_celular,
-                  f.data_hora_notificacao,
-                  '90' as dias_janela
-                FROM fichas f
-                JOIN patients p ON f.patient_id = p.id
-                WHERE f.status NOT IN ('Alta do Acompanhamento', 'Abandono')
-                AND f.is_acidente_externo_unicamp = 0
-                AND f.data_exame_30 IS NOT NULL
-                AND f.data_exame_90 IS NULL
-                AND (
-                  f.caso_fonte_hiv = 'Reagente' OR
-                  f.caso_fonte_hbsag = 'Reagente' OR
-                  f.caso_fonte_hepc = 'Reagente' OR
-                  f.caso_fonte_conhecida = 'não'
-                )
-                AND julianday('now') - julianday(f.data_exame_30) >= 61
-                ORDER BY f.data_exame_30 ASC
-            """
-        elif dias == "180":
-            query = """
-                SELECT
-                  f.ficha_id,
-                  f.patient_id,
-                  p.nome_civil,
-                  p.nome_mae,
-                  p.data_nascimento,
-                  p.ddd,
-                  p.telefone_celular,
-                  f.data_hora_notificacao,
-                  '180' as dias_janela
-                FROM fichas f
-                JOIN patients p ON f.patient_id = p.id
-                WHERE f.status NOT IN ('Alta do Acompanhamento', 'Abandono')
-                AND f.is_acidente_externo_unicamp = 0
-                AND f.data_exame_90 IS NOT NULL
-                AND f.data_exame_180 IS NULL
-                AND (
-                  f.caso_fonte_hiv = 'Reagente' OR
-                  f.caso_fonte_hbsag = 'Reagente' OR
-                  f.caso_fonte_hepc = 'Reagente' OR
-                  f.caso_fonte_conhecida = 'não'
-                )
-                AND julianday('now') - julianday(f.data_exame_90) >= 91
-                ORDER BY f.data_exame_90 ASC
-            """
-        else:
-            return JSONResponse(status_code=400, content={"error": "Invalid dias parameter"})
-
-        rows = conn.execute(query).fetchall()
-        return [dict(row) for row in rows]
+        return ReportsService.get_pacientes_contato(db, dias)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
     finally:
-        conn.close()
+        db.close()
 
 
 @app.get("/health")

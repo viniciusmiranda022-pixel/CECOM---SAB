@@ -20,3 +20,7 @@ pip install -r backend/requirements.txt
 export $(cat backend/.env | xargs)
 uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}
 ```
+
+## Decisão sobre geração de PDF
+
+A dependência `jspdf` permanece no frontend para preservar a UX atual. Nesta etapa não houve migração de geração de PDF para o backend Python.
