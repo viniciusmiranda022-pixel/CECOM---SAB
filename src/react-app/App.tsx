@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router";
 import { lazy, Suspense } from "react";
 import Layout from "@/react-app/components/Layout";
+import logoCecom from "@/react-app/assets/logo-cecom.svg";
 
 // Lazy load pages for better performance
 const Dashboard = lazy(() => import("@/react-app/pages/Dashboard"));
@@ -18,7 +19,7 @@ function LoadingFallback() {
   return (
     <div className="flex items-center justify-center min-h-screen">
       <div className="flex flex-col items-center space-y-4">
-        <img src="https://mocha-cdn.com/019aa1bc-ea5e-7282-8c6e-817c3f7e7440/logo-cecom.png" alt="Carregando CECOM" className="w-12 h-12 animate-spin" />
+        <img src={logoCecom} alt="Carregando CECOM" className="w-12 h-12 animate-spin" />
         <p className="text-gray-600">Carregando...</p>
       </div>
     </div>
